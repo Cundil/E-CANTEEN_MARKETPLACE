@@ -1,0 +1,39 @@
+# Local configuration
+.env
+.env.*
+!.env.example
+*.local
+*.pem
+*.key
+
+# Dependencies and generated output
+node_modules/
+.next/
+dist/
+build/
+out/
+*.tsbuildinfo
+.cache/
+.turbo/
+.eslintcache
+.npm/
+coverage/
+.nyc_output/
+.vercel/
+
+# Runtime files
+backend/uploads/
+*.log
+*.log.*
+*.tmp
+*.bak
+*.old
+*.orig
+*~
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
+*.swo
