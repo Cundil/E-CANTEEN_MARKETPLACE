@@ -1,0 +1,244 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PaymentMode {
+  dynamic
+  static
+}
+
+enum MenuStockStatus {
+  Tersedia
+  Habis
+}
+
+enum SubOrderStatus {
+  MENUNGGU_PEMBAYARAN
+  BARU_MASUK
+  DIPROSES
+  SIAP_DIAMBIL
+  SELESAI
+  KEDALUWARSA
+  DIBATALKAN
+}
+
+enum PaymentStatus {
+  pending
+  paid
+  expired
+  failed
+}
+
+enum NotificationStatus {
+  pending
+  sent
+  failed
+}
+
+enum AuthTokenType {
+  email_verification
+  password_reset
+}
+
+model Vendor {
+  id              Int       @id @default(autoincrement())
+  nomorLapak      Int       @unique @default(autoincrement()) @map("nomor_lapak")
+  namaLapak       String    @map("nama_lapak")
+  namaPemilik     String    @map("nama_pemilik")
+  email           String    @unique
+  emailVerifiedAt DateTime? @map("email_verified_at")
+  passwordHash    String    @map("password_hash")
+  noWa            String    @map("no_wa")
+  fotoUrl         String?   @map("foto_url")
+  statusBuka      Boolean   @default(true) @map("status_buka")
+  statusAktif     Boolean   @default(false) @map("status_aktif")
+  webhookToken    String    @unique @map("webhook_token")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  settings   VendorSetting?
+  menus      Menu[]
+  subOrders  SubOrder[]
+  payments   Payment[]
+  authTokens AuthToken[]
+  auditLogs  AuditLog[]
+
+  @@map("vendors")
+}
+
+model VendorSetting {
+  vendorId              Int         @id @map("vendor_id")
+  paymentMode           PaymentMode @default(dynamic) @map("payment_mode")
+  paymentProvider       String      @default("midtrans") @map("payment_provider")
+  paymentCredentialsEnc String?     @map("payment_credentials_enc")
+  webhookSecretEnc      String?     @map("webhook_secret_enc")
+  staticQrisUrl         String?     @map("static_qris_url")
+  waProvider            String      @default("simulator") @map("wa_provider")
+  waTokenEnc            String?     @map("wa_token_enc")
+  waSender              String?     @map("wa_sender")
+  updatedAt             DateTime    @updatedAt @map("updated_at")
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@map("vendor_settings")
+}
+
+model Category {
+  id    Int    @id @default(autoincrement())
+  nama  String @unique
+  slug  String @unique
+  ikon  String
+  menus Menu[]
+
+  @@map("categories")
+}
+
+model Menu {
+  id         Int             @id @default(autoincrement())
+  vendorId   Int             @map("vendor_id")
+  categoryId Int             @map("category_id")
+  nama       String
+  deskripsi  String          @default("")
+  harga      Int
+  fotoUrl    String?         @map("foto_url")
+  statusStok MenuStockStatus @default(Tersedia) @map("status_stok")
+  isPopular  Boolean         @default(false) @map("is_popular")
+  createdAt  DateTime        @default(now()) @map("created_at")
+  updatedAt  DateTime        @updatedAt @map("updated_at")
+
+  vendor     Vendor      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  category   Category    @relation(fields: [categoryId], references: [id])
+  orderItems OrderItem[]
+
+  @@index([vendorId])
+  @@index([categoryId])
+  @@map("menus")
+}
+
+model Order {
+  id          Int      @id @default(autoincrement())
+  kodeOrder   String   @unique @map("kode_order")
+  namaPemesan String   @map("nama_pemesan")
+  noWa        String   @map("no_wa")
+  catatan     String   @default("")
+  slotAmbil   String   @map("slot_ambil")
+  total       Int
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  subOrders SubOrder[]
+
+  @@map("orders")
+}
+
+model SubOrder {
+  id         Int            @id @default(autoincrement())
+  orderId    Int            @map("order_id")
+  vendorId   Int            @map("vendor_id")
+  subtotal   Int
+  status     SubOrderStatus @default(MENUNGGU_PEMBAYARAN)
+  diprosesAt DateTime?      @map("diproses_at")
+  siapAt     DateTime?      @map("siap_at")
+  selesaiAt  DateTime?      @map("selesai_at")
+  createdAt  DateTime       @default(now()) @map("created_at")
+  updatedAt  DateTime       @updatedAt @map("updated_at")
+
+  order         Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  vendor        Vendor         @relation(fields: [vendorId], references: [id])
+  items         OrderItem[]
+  payment       Payment?
+  notifications Notification[]
+
+  @@index([orderId])
+  @@index([vendorId, status])
+  @@map("sub_orders")
+}
+
+model OrderItem {
+  id          Int    @id @default(autoincrement())
+  subOrderId  Int    @map("sub_order_id")
+  menuId      Int?   @map("menu_id")
+  namaMenu    String @map("nama_menu")
+  hargaSatuan Int    @map("harga_satuan")
+  qty         Int
+  catatan     String @default("")
+
+  subOrder SubOrder @relation(fields: [subOrderId], references: [id], onDelete: Cascade)
+  menu     Menu?    @relation(fields: [menuId], references: [id], onDelete: SetNull)
+
+  @@index([subOrderId])
+  @@map("order_items")
+}
+
+model Payment {
+  id          Int           @id @default(autoincrement())
+  subOrderId  Int           @unique @map("sub_order_id")
+  vendorId    Int           @map("vendor_id")
+  mode        PaymentMode
+  providerRef String?       @unique @map("provider_ref")
+  qrisPayload String?       @map("qris_payload")
+  qrisUrl     String?       @map("qris_url")
+  snapToken   String?       @map("snap_token")
+  nominal     Int
+  status      PaymentStatus @default(pending)
+  expiredAt   DateTime      @map("expired_at")
+  paidAt      DateTime?     @map("paid_at")
+  rawWebhook  Json?         @map("raw_webhook")
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+
+  subOrder SubOrder @relation(fields: [subOrderId], references: [id], onDelete: Cascade)
+  vendor   Vendor   @relation(fields: [vendorId], references: [id])
+
+  @@index([vendorId])
+  @@index([status, expiredAt])
+  @@map("payments")
+}
+
+model Notification {
+  id         Int                @id @default(autoincrement())
+  subOrderId Int                @map("sub_order_id")
+  noTujuan   String             @map("no_tujuan")
+  isiPesan   String             @map("isi_pesan")
+  status     NotificationStatus @default(pending)
+  percobaan  Int                @default(0)
+  sentAt     DateTime?          @map("sent_at")
+  createdAt  DateTime           @default(now()) @map("created_at")
+
+  subOrder SubOrder @relation(fields: [subOrderId], references: [id], onDelete: Cascade)
+
+  @@index([subOrderId])
+  @@map("notifications")
+}
+
+model AuthToken {
+  id        Int           @id @default(autoincrement())
+  vendorId  Int           @map("vendor_id")
+  tipe      AuthTokenType
+  tokenHash String        @map("token_hash")
+  expiresAt DateTime      @map("expires_at")
+  usedAt    DateTime?     @map("used_at")
+  createdAt DateTime      @default(now()) @map("created_at")
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId])
+  @@map("auth_tokens")
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  vendorId  Int      @map("vendor_id")
+  aksi      String
+  detail    Json?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, createdAt])
+  @@map("audit_logs")
+}
