@@ -27,3 +27,29 @@ async function upgrade() {
   const entries = target.history ? await db.$queryRaw`SELECT migration_name, finished_at FROM public._prisma_migrations WHERE rolled_back_at IS NULL` : [];
   assert(entries.every(e => e.finished_at && ['0_init', migration].includes(e.migration_name)), 'Riwayat migrasi perlu diperiksa.');
   assert.equal(target.numbered, entries.some(e => e.migration_name === migration), 'Kolom dan riwayat tidak sesuai.');
+  const before = await db.vendor.findMany({ select: { id: true, namaLapak: true } });
+  const expected = new Map();
+  for (const row of before) {
+    const n = Number(row.namaLapak.trim().match(/^LAPAK\s*(\d+)/i)?.[1]);
+    if (n) {
+      assert(!expected.has(n), 'Nomor lama ganda.');
+      expected.set(n, row.id);
+    }
+  }
+  for (const n of [1, 2, 3]) assert(expected.has(n), 'Nomor awal 01–03 tidak lengkap.');
+  if (!target.numbered) {
+    const dirs = fs.readdirSync('prisma/migrations', { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name);
+    assert.deepEqual(dirs.sort(), ['0_init', migration]);
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lapak-'));
+    const old = path.join(tmp, 'before.prisma');
+    try {
+      const schema = fs.readFileSync('prisma/schema.prisma', 'utf8');
+      fs.writeFileSync(old, schema.replace(/^ +nomorLapak\s+Int .*$/m, ''));
+      cli('migrate', 'diff', '--from-schema-datasource', 'prisma/schema.prisma', '--to-schema-datamodel', old, '--exit-code');
+    } finally {
+      if (fs.existsSync(old)) fs.unlinkSync(old);
+      fs.rmdirSync(tmp);
+    }
+    if (!entries.length) cli('migrate', 'resolve', '--applied', '0_init');
+    cli('migrate', 'deploy');
+  }
