@@ -53,3 +53,19 @@ async function upgrade() {
     if (!entries.length) cli('migrate', 'resolve', '--applied', '0_init');
     cli('migrate', 'deploy');
   }
+
+  cli('migrate', 'status');
+  const after = await db.vendor.findMany({ select: { id: true, nomorLapak: true }, orderBy: { nomorLapak: 'asc' } });
+  const ids = new Set(after.map(row => row.id));
+  assert(before.every(row => ids.has(row.id)));
+  for (const [n, id] of expected) assert(after.some(row => row.id === id && row.nomorLapak === n));
+  const [seq] = await db.$queryRaw`SELECT last_value + CASE WHEN is_called THEN 1 ELSE 0 END AS upcoming FROM public.vendors_nomor_lapak_seq`;
+  assert(seq.upcoming > BigInt(after.at(-1).nomorLapak));
+  if (!target.numbered && after.length === 3) assert.equal(seq.upcoming, 4n);
+  console.log('Jumlah lapak', after.length, 'Nomor berikutnya', String(seq.upcoming).padStart(2, '0'));
+  cli('generate');
+}
+upgrade().catch(err => {
+  console.error(err.code || err.errorCode || err.message);
+  process.exitCode = 1;
+}).finally(() => db.$disconnect());
